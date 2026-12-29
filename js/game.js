@@ -20,6 +20,7 @@
   const screenTitle = document.getElementById('screenTitle');
   const screenLevels = document.getElementById('screenLevels');
   const screenHelp = document.getElementById('screenHelp');
+  const screenAbout = document.getElementById('screenAbout');
   const screenPause = document.getElementById('screenPause');
   const screenWin = document.getElementById('screenWin');
   const screenLose = document.getElementById('screenLose');
@@ -128,7 +129,7 @@
   }
 
   function hideAllScreens() {
-    [screenTitle, screenLevels, screenHelp, screenPause, screenWin, screenLose].forEach(el => {
+    [screenTitle, screenLevels, screenHelp, screenAbout, screenPause, screenWin, screenLose].forEach(el => {
       el.classList.add('hidden');
     });
   }
@@ -1243,6 +1244,13 @@
     hideAllScreens();
     screenHelp.classList.remove('hidden');
   });
+  document.getElementById('btnAbout').addEventListener('click', () => {
+    SoundFX.click();
+    hideAllScreens();
+    screenAbout.classList.remove('hidden');
+  });
+  document.getElementById('btnAboutBack').addEventListener('click', () => { SoundFX.click(); goToTitle(); });
+  document.getElementById('btnAboutPlay').addEventListener('click', () => { SoundFX.click(); startLevel(0); });
   document.getElementById('btnLevelsBack').addEventListener('click', () => { SoundFX.click(); goToTitle(); });
   document.getElementById('btnHelpBack').addEventListener('click', () => { SoundFX.click(); goToTitle(); });
   document.getElementById('btnHelpPlay').addEventListener('click', () => { SoundFX.click(); startLevel(0); });

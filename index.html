@@ -69,13 +69,42 @@
           <button id="btnPlay" class="btn btn-primary btn-lg">PLAY ROUTE</button>
           <div class="btn-row">
             <button id="btnSelectLevels" class="btn btn-secondary">SELECT LEVEL</button>
-            <button id="btnHowTo" class="btn btn-ghost">HOW TO PLAY</button>
+            <button id="btnHowTo" class="btn btn-ghost">INSTRUCTIONS</button>
           </div>
+          <button id="btnAbout" class="btn btn-ghost btn-sm">ABOUT GAME</button>
         </div>
         <div class="stats-strip">
           <div><strong id="totalStars">0</strong><span>/ 18 STARS</span></div>
           <div><strong id="unlockedCount">1</strong><span>/ 6 ROUTES</span></div>
         </div>
+      </div>
+    </section>
+
+    <!-- About Screen -->
+    <section id="screenAbout" class="overlay hidden">
+      <div class="card compact-card">
+        <div class="card-header">
+          <h2>About Climbing Route</h2>
+          <button id="btnAboutBack" class="btn btn-ghost btn-sm">Back</button>
+        </div>
+        <p class="subtitle">
+          <strong>Climbing Route</strong> is a colourful 2D sports climbing game built with pure HTML5 Canvas, CSS, and JavaScript.
+        </p>
+        <div class="help-list">
+          <div class="help-item">
+            <span class="dot dot-jug"></span>
+            <div><strong>6 Handcrafted Routes</strong> — Easy-to-Medium progression across unique rock wall themes.</div>
+          </div>
+          <div class="help-item">
+            <span class="dot dot-rest"></span>
+            <div><strong>Skill &amp; Strategy</strong> — Balance stamina, rest ledges, reach detection, and moving hazards.</div>
+          </div>
+          <div class="help-item">
+            <span class="dot dot-summit"></span>
+            <div><strong>Responsive Everywhere</strong> — Smooth gameplay on both desktop and mobile devices.</div>
+          </div>
+        </div>
+        <button id="btnAboutPlay" class="btn btn-primary">PLAY NOW</button>
       </div>
     </section>
 
