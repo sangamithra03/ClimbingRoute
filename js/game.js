@@ -155,6 +155,9 @@
       const locked = lvl.id > save.unlocked;
       const stars = Number(save.stars[lvl.id] || 0);
       const best = Number(save.bestScores[lvl.id] || 0);
+      const completed = stars > 0;
+      const statusLabel = locked ? 'LOCKED' : completed ? 'CLEARED' : 'UNLOCKED';
+      const statusColor = locked ? '#94a3b8' : completed ? '#86efac' : '#7dd3fc';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `level-card${locked ? ' locked' : ''}`;
@@ -162,11 +165,11 @@
       const starStr = '★'.repeat(stars) + '☆'.repeat(3 - stars);
       btn.innerHTML = `
         <div class="level-swatch" style="background:${lvl.theme.swatch}"></div>
-        <div class="lvl-num">ROUTE ${lvl.id}${locked ? ' · LOCKED' : ''}</div>
+        <div class="lvl-num" style="color:${statusColor}">ROUTE ${lvl.id} · ${statusLabel}</div>
         <div class="lvl-name">${lvl.name}</div>
         <div class="lvl-diff">${lvl.difficulty}</div>
         <div class="lvl-stars">${starStr}</div>
-        <div class="lvl-best">${best > 0 ? `Best: ${best}` : 'Not cleared yet'}</div>
+        <div class="lvl-best">${best > 0 ? `Best: ${best}` : locked ? 'Complete previous route' : 'Ready to climb'}</div>
       `;
       if (!locked) {
         btn.addEventListener('click', () => {
