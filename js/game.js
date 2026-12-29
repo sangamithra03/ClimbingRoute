@@ -902,43 +902,64 @@
       const sy = worldToScreenY(h.wy);
       if (sy < -80 || sy > viewH + 80) return;
 
+      // Subtle decorative foothold chips below main climbing holds
+      if (h.type !== 'start' && h.type !== 'summit') {
+        const footDir = (i % 2 === 0) ? -1 : 1;
+        const fx = sx + footDir * 24;
+        const fy = sy + 36;
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.beginPath();
+        ctx.ellipse(fx + 1, fy + 2, 7, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = h.color;
+        ctx.beginPath();
+        ctx.ellipse(fx, fy, 7, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.4)';
+        ctx.beginPath();
+        ctx.ellipse(fx - 1.5, fy - 1.2, 3, 1.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       const reachable = mode === 'playing' && isHoldReachable(i);
       const isHovered = i === hoveredHoldIndex || i === selectedHoldIndex;
 
       // Reachable outer glow ring
       if (reachable) {
         ctx.save();
-        ctx.strokeStyle = `rgba(255,255,255,${0.35 + pulse * 0.45})`;
+        ctx.strokeStyle = `rgba(255,255,255,${0.38 + pulse * 0.45})`;
         ctx.lineWidth = isHovered ? 4 : 2.5;
         ctx.beginPath();
-        ctx.arc(sx, sy, h.radius + (isHovered ? 10 : 6) + pulse * 2, 0, Math.PI * 2);
+        ctx.arc(sx, sy, h.radius + (isHovered ? 11 : 6) + pulse * 2, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
-      // Shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      // Drop shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.30)';
       ctx.beginPath();
       if (h.type === 'rest') {
-        ctx.roundRect(sx - 34, sy - 9, 68, 22, 8);
+        ctx.roundRect(sx - 36, sy - 9, 72, 23, 8);
+      } else if (h.type === 'crimp') {
+        ctx.roundRect(sx - h.radius - 1, sy - h.radius * 0.55 + 3, (h.radius + 1) * 2, h.radius * 1.15, 6);
       } else {
         ctx.arc(sx + 2, sy + 4, h.radius, 0, Math.PI * 2);
       }
       ctx.fill();
 
-      // Hold shape
+      // Hold body by type (distinct silhouettes)
       ctx.fillStyle = h.color;
       if (h.type === 'rest') {
         ctx.beginPath();
-        ctx.roundRect(sx - 34, sy - 11, 68, 20, 8);
+        ctx.roundRect(sx - 36, sy - 11, 72, 21, 8);
         ctx.fill();
         ctx.strokeStyle = '#dcfce7';
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2.6;
         ctx.stroke();
         ctx.fillStyle = '#052e16';
-        ctx.font = 'bold 9px system-ui, sans-serif';
+        ctx.font = 'bold 10px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('REST', sx, sy + 2);
+        ctx.fillText('REST', sx, sy + 3);
       } else if (h.type === 'summit') {
         ctx.beginPath();
         ctx.arc(sx, sy, h.radius, 0, Math.PI * 2);
@@ -947,30 +968,72 @@
         ctx.lineWidth = 4;
         ctx.stroke();
         ctx.fillStyle = '#713f12';
-        ctx.font = 'bold 12px system-ui, sans-serif';
+        ctx.font = 'bold 15px system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('★', sx, sy + 4);
+        ctx.fillText('★', sx, sy + 5);
       } else if (h.type === 'crimp') {
         ctx.beginPath();
-        ctx.roundRect(sx - h.radius, sy - h.radius * 0.65, h.radius * 2, h.radius * 1.3, 6);
+        ctx.roundRect(sx - h.radius - 2, sy - h.radius * 0.62, (h.radius + 2) * 2, h.radius * 1.24, 5);
         ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+        // Flat top grip edge highlight
+        ctx.fillStyle = 'rgba(255,255,255,0.48)';
+        ctx.fillRect(sx - h.radius + 2, sy - h.radius * 0.52, (h.radius - 2) * 2, 3.5);
+        ctx.strokeStyle = 'rgba(15,23,42,0.42)';
         ctx.lineWidth = 2;
         ctx.stroke();
-      } else {
+      } else if (h.type === 'sloper') {
+        // Rounded dome hold
+        ctx.beginPath();
+        ctx.arc(sx, sy + 3, h.radius, Math.PI, 0, false);
+        ctx.quadraticCurveTo(sx + h.radius, sy + 12, sx, sy + 11);
+        ctx.quadraticCurveTo(sx - h.radius, sy + 12, sx - h.radius, sy + 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        // Glossy dome arc
+        ctx.strokeStyle = 'rgba(255,255,255,0.42)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(sx, sy + 3, h.radius * 0.62, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+      } else if (h.type === 'start') {
         ctx.beginPath();
         ctx.arc(sx, sy, h.radius, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = h.type === 'start' ? '#fff' : 'rgba(255,255,255,0.45)';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        // Up arrow icon
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(sx - 6, sy + 3);
+        ctx.lineTo(sx, sy - 4);
+        ctx.lineTo(sx + 6, sy + 3);
+        ctx.stroke();
+      } else {
+        // Jug hold
+        ctx.beginPath();
+        ctx.arc(sx, sy, h.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        // Inner grip pocket curve
+        ctx.strokeStyle = 'rgba(15,23,42,0.28)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(sx, sy + 1, h.radius * 0.55, Math.PI * 0.15, Math.PI * 0.85);
         ctx.stroke();
       }
 
-      // Highlight dot (chalk/bolt hole)
-      if (h.type !== 'rest' && h.type !== 'summit') {
-        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      // Chalk/bolt highlight dot
+      if (h.type !== 'rest' && h.type !== 'summit' && h.type !== 'start') {
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
         ctx.beginPath();
-        ctx.arc(sx - h.radius * 0.28, sy - h.radius * 0.28, h.radius * 0.26, 0, Math.PI * 2);
+        ctx.arc(sx - h.radius * 0.3, sy - h.radius * 0.25, 2.8, 0, Math.PI * 2);
         ctx.fill();
       }
 
