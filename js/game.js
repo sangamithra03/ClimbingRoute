@@ -302,6 +302,7 @@
     mode = 'playing';
     hideAllScreens();
     hud.classList.remove('hidden');
+    SoundFX.startMusic();
     showToast(`Route ${level.id}: ${level.name}`, 2.0);
   }
 

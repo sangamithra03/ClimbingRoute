@@ -1,7 +1,10 @@
-// Synthesized Web Audio sound effects (no external audio files needed)
+// Synthesized Web Audio sound effects & gentle background music (no external audio files needed)
 const SoundFX = (() => {
   let ctx = null;
   let muted = localStorage.getItem('climbing_route_muted') === '1';
+  let musicTimer = null;
+  let musicStep = 0;
+  const melody = [261.63, 329.63, 392.00, 329.63, 293.66, 349.23, 440.00, 392.00];
 
   function ensureContext() {
     if (muted) return null;
@@ -32,12 +35,38 @@ const SoundFX = (() => {
     osc.stop(now + duration);
   }
 
+  function playMusicStep() {
+    if (muted) return;
+    const note = melody[musicStep % melody.length];
+    tone(note, 0.36, 'sine', 0.032);
+    if (musicStep % 2 === 0) {
+      tone(note * 0.5, 0.42, 'triangle', 0.022);
+    }
+    musicStep += 1;
+  }
+
   return {
     isMuted: () => muted,
+    startMusic() {
+      if (musicTimer || muted) return;
+      ensureContext();
+      musicTimer = setInterval(playMusicStep, 480);
+    },
+    stopMusic() {
+      if (musicTimer) {
+        clearInterval(musicTimer);
+        musicTimer = null;
+      }
+    },
     toggleMute() {
       muted = !muted;
       localStorage.setItem('climbing_route_muted', muted ? '1' : '0');
-      if (!muted) this.click();
+      if (muted) {
+        this.stopMusic();
+      } else {
+        this.click();
+        this.startMusic();
+      }
       return muted;
     },
     click() {
