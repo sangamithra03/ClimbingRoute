@@ -173,7 +173,8 @@ const LEVELS = [
       { x: 0.42, y: 995, type: 'rest' },
       { x: 0.26, y: 1125, type: 'crimp', color: '#facc15' },
       { x: 0.56, y: 1180, type: 'sloper', color: '#f97316' },
-      { x: 0.48, y: 1330, type: 'summit' }
+      { x: 0.34, y: 1255, type: 'rest' },
+      { x: 0.48, y: 1365, type: 'summit' }
     ],
     obstacles: [
       { kind: 'slideX', y: 465, minX: 0.22, maxX: 0.78, radius: 19, speed: 1.7, phase: 0 },
