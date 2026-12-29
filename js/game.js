@@ -643,27 +643,117 @@
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, viewW, viewH);
 
-    // Subtle sun glow
+    // Glowing cartoon sun with soft rotating rays
     const sunX = viewW * 0.82;
     const sunY = viewH * 0.16;
-    const sunGrad = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 120);
-    sunGrad.addColorStop(0, 'rgba(255,255,255,0.65)');
+    const sunGrad = ctx.createRadialGradient(sunX, sunY, 12, sunX, sunY, 140);
+    sunGrad.addColorStop(0, 'rgba(255,253,230,0.92)');
+    sunGrad.addColorStop(0.35, 'rgba(255,244,180,0.42)');
     sunGrad.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = sunGrad;
     ctx.beginPath();
-    ctx.arc(sunX, sunY, 120, 0, Math.PI * 2);
+    ctx.arc(sunX, sunY, 140, 0, Math.PI * 2);
     ctx.fill();
 
-    // Drifting clouds
-    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 34, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle rotating sun rays
+    ctx.save();
+    ctx.translate(sunX, sunY);
+    ctx.rotate(worldTime * 0.08);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    for (let i = 0; i < 8; i++) {
+      ctx.rotate(Math.PI / 4);
+      ctx.beginPath();
+      ctx.moveTo(42, -6);
+      ctx.lineTo(86, -12);
+      ctx.lineTo(86, 12);
+      ctx.lineTo(42, 6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Fluffy drifting clouds (cartoon pill-bottom style)
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
     clouds.forEach(c => {
       const cy = c.y - cameraY * 0.08;
+      ctx.save();
+      ctx.translate(c.x, cy);
+      ctx.scale(c.scale, c.scale);
       ctx.beginPath();
-      ctx.arc(c.x, cy, 24 * c.scale, 0, Math.PI * 2);
-      ctx.arc(c.x + 24 * c.scale, cy - 8 * c.scale, 30 * c.scale, 0, Math.PI * 2);
-      ctx.arc(c.x + 54 * c.scale, cy, 22 * c.scale, 0, Math.PI * 2);
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.arc(24, -10, 28, 0, Math.PI * 2);
+      ctx.arc(52, -2, 24, 0, Math.PI * 2);
+      ctx.arc(70, 6, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // Distant parallax mountain range
+    const farBaseY = viewH - 40 + cameraY * 0.06;
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.16)';
+    ctx.beginPath();
+    ctx.moveTo(0, viewH);
+    ctx.lineTo(0, farBaseY - 120);
+    ctx.lineTo(viewW * 0.18, farBaseY - 260);
+    ctx.lineTo(viewW * 0.36, farBaseY - 150);
+    ctx.lineTo(viewW * 0.56, farBaseY - 300);
+    ctx.lineTo(viewW * 0.78, farBaseY - 170);
+    ctx.lineTo(viewW * 0.92, farBaseY - 245);
+    ctx.lineTo(viewW, farBaseY - 140);
+    ctx.lineTo(viewW, viewH);
+    ctx.closePath();
+    ctx.fill();
+
+    // Mid-ground cartoon mountains with snow caps
+    const midBaseY = viewH - 10 + cameraY * 0.12;
+    const peaks = [
+      { x: 0.10, h: 210, w: 0.24, c: '#475569' },
+      { x: 0.88, h: 235, w: 0.26, c: '#334155' },
+      { x: 0.26, h: 155, w: 0.20, c: '#64748b' },
+      { x: 0.74, h: 165, w: 0.22, c: '#475569' }
+    ];
+    peaks.forEach(p => {
+      const px = viewW * p.x;
+      const pw = viewW * p.w;
+      const py = midBaseY - p.h;
+      ctx.fillStyle = p.c;
+      ctx.beginPath();
+      ctx.moveTo(px - pw, viewH);
+      ctx.lineTo(px, py);
+      ctx.lineTo(px + pw, viewH);
+      ctx.closePath();
+      ctx.fill();
+
+      // Snow cap
+      ctx.fillStyle = 'rgba(255,255,255,0.82)';
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px - pw * 0.24, py + p.h * 0.24);
+      ctx.lineTo(px - pw * 0.08, py + p.h * 0.19);
+      ctx.lineTo(px + pw * 0.04, py + p.h * 0.27);
+      ctx.lineTo(px + pw * 0.24, py + p.h * 0.22);
+      ctx.closePath();
       ctx.fill();
     });
+
+    // Small decorative cartoon birds gliding high in the sky
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) {
+      const bx = ((worldTime * (22 + i * 6) + i * 260) % (viewW + 120)) - 60;
+      const by = 95 + i * 38 + Math.sin(worldTime * 2 + i) * 6;
+      const wing = Math.sin(worldTime * 6 + i * 2) * 5;
+      ctx.beginPath();
+      ctx.moveTo(bx - 10, by + wing);
+      ctx.quadraticCurveTo(bx - 5, by - 6, bx, by);
+      ctx.quadraticCurveTo(bx + 5, by - 6, bx + 10, by + wing);
+      ctx.stroke();
+    }
   }
 
   function drawWall() {
@@ -672,16 +762,16 @@
     const botY = worldToScreenY(-120);
 
     // Wall drop shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    ctx.fillRect(wallLeft - 14, topY, wallWidth + 28, botY - topY);
+    ctx.fillStyle = 'rgba(0,0,0,0.24)';
+    ctx.fillRect(wallLeft - 16, topY, wallWidth + 32, botY - topY);
 
     // Main wall body
     ctx.fillStyle = t.wallBase;
     ctx.fillRect(wallLeft, topY, wallWidth, botY - topY);
 
-    // Geometric facets
+    // Geometric cartoon rock facets
     wallFacets.forEach(f => {
-      ctx.fillStyle = f.shade > 0 ? `rgba(255,255,255,${f.shade})` : `rgba(0,0,0,${-f.shade})`;
+      ctx.fillStyle = f.shade > 0 ? `rgba(255,255,255,${f.shade + 0.02})` : `rgba(0,0,0,${-f.shade + 0.02})`;
       ctx.beginPath();
       f.pts.forEach((pt, idx) => {
         const px = wallLeft + pt[0] * wallWidth;
@@ -693,13 +783,54 @@
       ctx.fill();
     });
 
-    // Edge beams
+    // Edge beams (dark cartoon outline feel)
     ctx.fillStyle = t.wallDark;
-    ctx.fillRect(wallLeft - 8, topY, 8, botY - topY);
-    ctx.fillRect(wallLeft + wallWidth, topY, 8, botY - topY);
+    ctx.fillRect(wallLeft - 10, topY, 10, botY - topY);
+    ctx.fillRect(wallLeft + wallWidth, topY, 10, botY - topY);
+
+    // Subtle rock ridge accent lines
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 2;
+    for (let y = 160; y < level.wallHeight; y += 220) {
+      const sy = worldToScreenY(y);
+      ctx.beginPath();
+      ctx.moveTo(wallLeft + 18, sy);
+      ctx.lineTo(wallLeft + 74, sy - 10);
+      ctx.moveTo(wallLeft + wallWidth - 82, sy + 20);
+      ctx.lineTo(wallLeft + wallWidth - 20, sy + 12);
+      ctx.stroke();
+    }
+
+    // Lush ground meadow strip & decorative pine trees flanking the crash pad
+    const groundY = worldToScreenY(0);
+    ctx.fillStyle = '#16a34a';
+    ctx.fillRect(0, groundY + 6, viewW, 95);
+    ctx.fillStyle = '#22c55e';
+    ctx.fillRect(0, groundY + 6, viewW, 12);
+
+    // Small cartoon pine trees beside the wall
+    const treeOffsets = [wallLeft - 68, wallLeft + wallWidth + 68];
+    treeOffsets.forEach(tx => {
+      if (tx < -40 || tx > viewW + 40) return;
+      ctx.fillStyle = '#78350f';
+      ctx.fillRect(tx - 6, groundY - 12, 12, 22);
+      ctx.fillStyle = '#15803d';
+      ctx.beginPath();
+      ctx.moveTo(tx, groundY - 68);
+      ctx.lineTo(tx - 26, groundY - 10);
+      ctx.lineTo(tx + 26, groundY - 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.moveTo(tx, groundY - 82);
+      ctx.lineTo(tx - 20, groundY - 34);
+      ctx.lineTo(tx + 20, groundY - 34);
+      ctx.closePath();
+      ctx.fill();
+    });
 
     // Ground crash pad
-    const groundY = worldToScreenY(0);
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(wallLeft - 26, groundY, wallWidth + 52, 90);
     ctx.fillStyle = '#334155';
@@ -707,10 +838,29 @@
     ctx.fillStyle = '#facc15';
     ctx.fillRect(wallLeft + 20, groundY + 12, wallWidth - 40, 4);
 
-    // Summit banner
+    // Summit banner & fluttering flag
     const bannerY = worldToScreenY(level.wallHeight - 60);
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
-    ctx.fillRect(wallLeft, bannerY, wallWidth, 6);
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
+    ctx.fillRect(wallLeft, bannerY, wallWidth, 7);
+
+    // Top-right decorative summit flag
+    const flagX = wallLeft + wallWidth - 36;
+    const flagTopY = topY - 48;
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(flagX, topY + 2);
+    ctx.lineTo(flagX, flagTopY);
+    ctx.stroke();
+
+    const wave = Math.sin(worldTime * 5) * 4;
+    ctx.fillStyle = '#ff4d6d';
+    ctx.beginPath();
+    ctx.moveTo(flagX, flagTopY);
+    ctx.lineTo(flagX + 38, flagTopY + 10 + wave);
+    ctx.lineTo(flagX, flagTopY + 22);
+    ctx.closePath();
+    ctx.fill();
   }
 
   function drawReachCircle() {
