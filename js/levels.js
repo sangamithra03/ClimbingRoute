@@ -17,8 +17,8 @@ const LEVELS = [
     },
     wallHeight: 920,
     reach: 195,
-    staminaDrain: 3.4,
-    parTime: 28,
+    staminaDrain: 1.8,
+    parTime: 45,
     holds: [
       { x: 0.50, y: 80, type: 'start' },
       { x: 0.42, y: 190, type: 'jug', color: '#0ea5e9' },
