@@ -369,6 +369,13 @@
     if (nextHold.type === 'crimp') moveCost += 2.5;
     if (nextHold.type === 'sloper') moveCost += 3.5;
     if (nextHold.type === 'rest') moveCost = 0;
+
+    if (nextHold.type !== 'rest' && stamina < moveCost) {
+      SoundFX.outOfReach();
+      showToast('Too tired! Rest on a green ledge.', 1.2);
+      return;
+    }
+
     stamina = clamp(stamina - moveCost, 0, 100);
 
     // Chalk puff
