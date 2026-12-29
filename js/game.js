@@ -492,7 +492,15 @@
   function updateHUD() {
     hudLevel.textContent = `${level.id}/${LEVELS.length}`;
     hudScore.textContent = String(score);
-    hudTime.textContent = formatTime(elapsed);
+    if (level.id === 1) {
+      hudTime.textContent = formatTime(elapsed);
+      hudTime.style.color = '';
+    } else {
+      const limit = level.parTime * 2;
+      const remaining = Math.max(0, limit - elapsed);
+      hudTime.textContent = formatTime(remaining);
+      hudTime.style.color = remaining <= 15 ? '#fca5a5' : '';
+    }
 
     const maxY = holds[holds.length - 1] ? holds[holds.length - 1].wy : 1;
     const hPct = clamp(Math.round((climber.y / maxY) * 100), 0, 100);
@@ -575,6 +583,12 @@
 
     elapsed += dt;
     climber.bob += dt * 3.2;
+
+    // Countdown timer check for Levels 2-6 (Level 1 has no time pressure)
+    if (level.id > 1 && elapsed >= level.parTime * 2) {
+      triggerFail('Time ran out! Try climbing more efficiently using rest ledges.');
+      return;
+    }
 
     // Move animation
     if (climber.moveT < 1) {
