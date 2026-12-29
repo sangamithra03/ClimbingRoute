@@ -1,0 +1,1141 @@
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'climbing_route_save_v1';
+
+  // DOM References
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+
+  const hud = document.getElementById('hud');
+  const hudLevel = document.getElementById('hudLevel');
+  const hudScore = document.getElementById('hudScore');
+  const hudTime = document.getElementById('hudTime');
+  const hudHeight = document.getElementById('hudHeight');
+  const hudStaminaText = document.getElementById('hudStaminaText');
+  const staminaFill = document.getElementById('staminaFill');
+  const heightFill = document.getElementById('heightFill');
+  const toastEl = document.getElementById('toast');
+
+  const screenTitle = document.getElementById('screenTitle');
+  const screenLevels = document.getElementById('screenLevels');
+  const screenHelp = document.getElementById('screenHelp');
+  const screenPause = document.getElementById('screenPause');
+  const screenWin = document.getElementById('screenWin');
+  const screenLose = document.getElementById('screenLose');
+
+  const levelGrid = document.getElementById('levelGrid');
+  const totalStarsEl = document.getElementById('totalStars');
+  const unlockedCountEl = document.getElementById('unlockedCount');
+
+  const iconSoundOn = document.getElementById('iconSoundOn');
+  const iconSoundOff = document.getElementById('iconSoundOff');
+
+  // Persistent progress
+  function loadSave() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const data = JSON.parse(raw);
+        return {
+          unlocked: Math.max(1, Math.min(LEVELS.length, Number(data.unlocked) || 1)),
+          stars: data.stars || {},
+          bestScores: data.bestScores || {}
+        };
+      }
+    } catch (_) {}
+    return { unlocked: 1, stars: {}, bestScores: {} };
+  }
+
+  function persistSave() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
+    } catch (_) {}
+  }
+
+  const save = loadSave();
+
+  // Viewport / layout state
+  let viewW = 1280;
+  let viewH = 720;
+  let wallLeft = 0;
+  let wallWidth = 520;
+  let dpr = 1;
+
+  // Game state
+  let mode = 'title'; // 'title' | 'playing' | 'paused' | 'win' | 'lose'
+  let currentLevelIndex = 0;
+  let level = LEVELS[0];
+  let holds = [];
+  let obstacles = [];
+  let particles = [];
+  let clouds = [];
+  let wallFacets = [];
+
+  let cameraY = 0;
+  let targetCameraY = 0;
+  let worldTime = 0;
+  let elapsed = 0;
+  let stamina = 100;
+  let score = 0;
+  let hitsTaken = 0;
+  let visitedHolds = new Set();
+  let lastHoldTime = 0;
+  let combo = 0;
+  let shakeTime = 0;
+  let shakeMag = 0;
+  let toastTimer = 0;
+  let lowStaminaBeepTimer = 0;
+  let invulnTimer = 0;
+  let restParticleTimer = 0;
+
+  // Climber state
+  const climber = {
+    holdIndex: 0,
+    x: 0,
+    y: 0,
+    startX: 0,
+    startY: 0,
+    targetX: 0,
+    targetY: 0,
+    moveT: 1,
+    moveDuration: 0.24,
+    facing: 1,
+    bob: 0,
+    falling: false,
+    fallVy: 0
+  };
+
+  let hoveredHoldIndex = -1;
+  let selectedHoldIndex = -1;
+
+  // Utilities
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function formatTime(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${r < 10 ? '0' : ''}${r}`;
+  }
+
+  function showToast(msg, duration = 1.6) {
+    toastEl.textContent = msg;
+    toastEl.classList.remove('hidden');
+    toastTimer = duration;
+  }
+
+  function hideAllScreens() {
+    [screenTitle, screenLevels, screenHelp, screenPause, screenWin, screenLose].forEach(el => {
+      el.classList.add('hidden');
+    });
+  }
+
+  function updateMuteIcons() {
+    const muted = SoundFX.isMuted();
+    iconSoundOn.classList.toggle('hidden', muted);
+    iconSoundOff.classList.toggle('hidden', !muted);
+  }
+
+  function updateTitleStats() {
+    let total = 0;
+    for (let i = 1; i <= LEVELS.length; i++) {
+      total += Number(save.stars[i] || 0);
+    }
+    totalStarsEl.textContent = String(total);
+    unlockedCountEl.textContent = String(save.unlocked);
+  }
+
+  function buildLevelGrid() {
+    levelGrid.innerHTML = '';
+    LEVELS.forEach((lvl, idx) => {
+      const locked = lvl.id > save.unlocked;
+      const stars = Number(save.stars[lvl.id] || 0);
+      const best = Number(save.bestScores[lvl.id] || 0);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `level-card${locked ? ' locked' : ''}`;
+      btn.disabled = locked;
+      const starStr = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+      btn.innerHTML = `
+        <div class="level-swatch" style="background:${lvl.theme.swatch}"></div>
+        <div class="lvl-num">ROUTE ${lvl.id}${locked ? ' · LOCKED' : ''}</div>
+        <div class="lvl-name">${lvl.name}</div>
+        <div class="lvl-diff">${lvl.difficulty}</div>
+        <div class="lvl-stars">${starStr}</div>
+        <div class="lvl-best">${best > 0 ? `Best: ${best}` : 'Not cleared yet'}</div>
+      `;
+      if (!locked) {
+        btn.addEventListener('click', () => {
+          SoundFX.click();
+          startLevel(idx);
+        });
+      }
+      levelGrid.appendChild(btn);
+    });
+  }
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    viewW = window.innerWidth;
+    viewH = window.innerHeight;
+    canvas.width = Math.floor(viewW * dpr);
+    canvas.height = Math.floor(viewH * dpr);
+    canvas.style.width = `${viewW}px`;
+    canvas.style.height = `${viewH}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Wall fits comfortably on desktop and fills most of mobile width
+    wallWidth = Math.min(540, Math.max(300, viewW * 0.88));
+    wallLeft = (viewW - wallWidth) / 2;
+
+    // Recompute hold screen-space X relative to wall
+    holds.forEach(h => {
+      h.wx = wallLeft + h.nx * wallWidth;
+    });
+    if (holds[climber.holdIndex]) {
+      if (climber.moveT >= 1 && !climber.falling) {
+        climber.x = holds[climber.holdIndex].wx;
+        climber.targetX = climber.x;
+      }
+    }
+    buildWallFacets();
+  }
+
+  function buildWallFacets() {
+    wallFacets = [];
+    const h = level.wallHeight;
+    const rows = Math.ceil(h / 150);
+    for (let r = 0; r < rows; r++) {
+      const y0 = r * 150;
+      const y1 = y0 + 150;
+      const shade = (r % 2 === 0) ? 0.08 : -0.07;
+      wallFacets.push({
+        pts: [
+          [0, y0],
+          [0.52 + ((r * 37) % 18) / 100 - 0.09, y0 + 25],
+          [0.45 + ((r * 53) % 20) / 100 - 0.1, y1],
+          [0, y1]
+        ],
+        shade
+      });
+      wallFacets.push({
+        pts: [
+          [0.52 + ((r * 37) % 18) / 100 - 0.09, y0 + 25],
+          [1, y0],
+          [1, y1],
+          [0.45 + ((r * 53) % 20) / 100 - 0.1, y1]
+        ],
+        shade: -shade
+      });
+    }
+  }
+
+  function initClouds() {
+    clouds = [];
+    for (let i = 0; i < 6; i++) {
+      clouds.push({
+        x: Math.random() * 1400,
+        y: 60 + Math.random() * 340,
+        scale: 0.65 + Math.random() * 0.7,
+        speed: 8 + Math.random() * 14
+      });
+    }
+  }
+
+  function setupLevel(index) {
+    currentLevelIndex = clamp(index, 0, LEVELS.length - 1);
+    level = LEVELS[currentLevelIndex];
+
+    holds = level.holds.map((h, i) => ({
+      index: i,
+      nx: h.x,
+      wx: wallLeft + h.x * wallWidth,
+      wy: h.y, // distance up from bottom
+      type: h.type,
+      color: h.color || (h.type === 'rest' ? '#22c55e' : h.type === 'summit' ? '#facc15' : '#38bdf8'),
+      radius: h.type === 'rest' ? 28 : h.type === 'summit' ? 26 : h.type === 'start' ? 24 : h.type === 'jug' ? 21 : h.type === 'sloper' ? 19 : 16
+    }));
+
+    obstacles = level.obstacles.map(o => ({ ...o, x: 0, y: 0 }));
+    particles = [];
+    visitedHolds = new Set([0]);
+    elapsed = 0;
+    stamina = 100;
+    score = 0;
+    hitsTaken = 0;
+    combo = 0;
+    lastHoldTime = 0;
+    shakeTime = 0;
+    invulnTimer = 0;
+    lowStaminaBeepTimer = 0;
+    hoveredHoldIndex = -1;
+    selectedHoldIndex = -1;
+
+    climber.holdIndex = 0;
+    climber.x = holds[0].wx;
+    climber.y = holds[0].wy;
+    climber.startX = climber.x;
+    climber.startY = climber.y;
+    climber.targetX = climber.x;
+    climber.targetY = climber.y;
+    climber.moveT = 1;
+    climber.falling = false;
+    climber.fallVy = 0;
+
+    cameraY = 0;
+    targetCameraY = 0;
+    buildWallFacets();
+    initClouds();
+    updateHUD();
+  }
+
+  function startLevel(index) {
+    setupLevel(index);
+    mode = 'playing';
+    hideAllScreens();
+    hud.classList.remove('hidden');
+    showToast(`Route ${level.id}: ${level.name}`, 2.0);
+  }
+
+  function worldToScreenY(wy) {
+    // wy = 0 is near the bottom of the screen when cameraY = 0
+    return viewH - 72 - (wy - cameraY);
+  }
+
+  function screenToWorldY(sy) {
+    return (viewH - 72 - sy) + cameraY;
+  }
+
+  function getReachRadius() {
+    // Slight scaling so mobile narrower walls still feel generous
+    const scale = clamp(wallWidth / 500, 0.84, 1.05);
+    return level.reach * scale;
+  }
+
+  function isHoldReachable(idx) {
+    if (idx === climber.holdIndex || !holds[idx]) return false;
+    const from = holds[climber.holdIndex];
+    const to = holds[idx];
+    const dx = to.wx - from.wx;
+    const dy = to.wy - from.wy;
+    return Math.hypot(dx, dy) <= getReachRadius();
+  }
+
+  function spawnParticles(wx, wy, count, color, speed = 90, gravity = 180, size = 4) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = speed * (0.35 + Math.random() * 0.85);
+      particles.push({
+        x: wx,
+        y: wy,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd + 40,
+        life: 0.45 + Math.random() * 0.45,
+        maxLife: 0.9,
+        color,
+        size: size * (0.7 + Math.random() * 0.7),
+        gravity
+      });
+    }
+  }
+
+  function grabHold(idx) {
+    if (mode !== 'playing' || climber.falling || climber.moveT < 0.85) return;
+    if (!isHoldReachable(idx)) {
+      SoundFX.outOfReach();
+      showToast('Out of reach!', 0.9);
+      return;
+    }
+
+    const prevHold = holds[climber.holdIndex];
+    const nextHold = holds[idx];
+
+    climber.startX = climber.x;
+    climber.startY = climber.y;
+    climber.targetX = nextHold.wx;
+    climber.targetY = nextHold.wy;
+    climber.moveT = 0;
+    climber.holdIndex = idx;
+    climber.facing = nextHold.wx >= prevHold.wx ? 1 : -1;
+
+    // Stamina cost for the leap
+    const dist = Math.hypot(nextHold.wx - prevHold.wx, nextHold.wy - prevHold.wy);
+    let moveCost = 4 + (dist / getReachRadius()) * 5.5;
+    if (nextHold.type === 'crimp') moveCost += 2.5;
+    if (nextHold.type === 'sloper') moveCost += 3.5;
+    if (nextHold.type === 'rest') moveCost = 0;
+    stamina = clamp(stamina - moveCost, 0, 100);
+
+    // Chalk puff
+    spawnParticles(nextHold.wx, nextHold.wy, 10, '#f8fafc', 70, 90, 3.8);
+    SoundFX.grab(nextHold.type);
+
+    // Score for climbing new holds
+    if (!visitedHolds.has(idx)) {
+      visitedHolds.add(idx);
+      const gain = Math.max(0, nextHold.wy - prevHold.wy);
+      if (elapsed - lastHoldTime < 2.2 && gain > 40) {
+        combo += 1;
+      } else {
+        combo = 1;
+      }
+      lastHoldTime = elapsed;
+
+      let pts = nextHold.type === 'summit' ? 500 : nextHold.type === 'rest' ? 120 : 100;
+      pts += Math.round(gain * 0.6) + (combo > 1 ? combo * 25 : 0);
+      score += pts;
+
+      if (combo >= 3 && nextHold.type !== 'summit') {
+        showToast(`${combo}x Smooth Flow! +${combo * 25}`, 1.1);
+      }
+    }
+
+    if (nextHold.type === 'rest') {
+      spawnParticles(nextHold.wx, nextHold.wy, 12, '#86efac', 65, -40, 3.5);
+      showToast('Resting ledge — Stamina refilling!', 1.4);
+    }
+
+    if (nextHold.type === 'summit') {
+      completeLevel();
+    }
+  }
+
+  function completeLevel() {
+    mode = 'win';
+    SoundFX.win();
+    const staminaBonus = Math.round(stamina * 4);
+    const timeBonus = Math.max(0, Math.round((level.parTime - elapsed) * 18));
+    const cleanBonus = hitsTaken === 0 ? 250 : 0;
+    score += staminaBonus + timeBonus + cleanBonus;
+
+    // Star calculation (1 = clear, 2 = solid score/time, 3 = fast & clean)
+    let stars = 1;
+    if (elapsed <= level.parTime * 1.25 || stamina >= 30) stars = 2;
+    if (elapsed <= level.parTime && hitsTaken === 0) stars = 3;
+
+    // Update save
+    if (level.id + 1 > save.unlocked && level.id < LEVELS.length) {
+      save.unlocked = level.id + 1;
+    }
+    save.stars[level.id] = Math.max(save.stars[level.id] || 0, stars);
+    save.bestScores[level.id] = Math.max(save.bestScores[level.id] || 0, score);
+    persistSave();
+
+    // Confetti!
+    const topHold = holds[holds.length - 1];
+    const colors = ['#facc15', '#ff6b35', '#38bdf8', '#22c55e', '#ec4899', '#a855f7'];
+    for (let i = 0; i < 42; i++) {
+      spawnParticles(topHold.wx, topHold.wy, 1, colors[i % colors.length], 220, 260, 6);
+    }
+
+    // Show win modal
+    document.getElementById('winTitle').textContent = `${level.name} Cleared!`;
+    document.getElementById('winStars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+    document.getElementById('winScore').textContent = String(score);
+    document.getElementById('winTime').textContent = formatTime(elapsed);
+    document.getElementById('winStamina').textContent = `${Math.round(stamina)}%`;
+    document.getElementById('winBest').textContent = String(save.bestScores[level.id]);
+
+    const btnNext = document.getElementById('btnNextLevel');
+    if (currentLevelIndex < LEVELS.length - 1) {
+      btnNext.textContent = 'NEXT ROUTE';
+      btnNext.classList.remove('hidden');
+    } else {
+      btnNext.textContent = 'ALL ROUTES CLEARED — REPLAY 1';
+      btnNext.classList.remove('hidden');
+    }
+
+    setTimeout(() => {
+      if (mode === 'win') {
+        hud.classList.add('hidden');
+        screenWin.classList.remove('hidden');
+      }
+    }, 550);
+  }
+
+  function triggerFail(reason) {
+    if (mode !== 'playing') return;
+    mode = 'lose';
+    climber.falling = true;
+    climber.fallVy = 80;
+    SoundFX.fail();
+    spawnParticles(climber.x, climber.y, 18, '#fca5a5', 140, 240, 4.5);
+
+    const maxY = holds[holds.length - 1].wy;
+    const pct = clamp(Math.round((climber.y / maxY) * 100), 0, 100);
+    document.getElementById('loseReason').textContent = reason;
+    document.getElementById('loseHeight').textContent = `${pct}%`;
+    document.getElementById('loseScore').textContent = String(score);
+
+    setTimeout(() => {
+      if (mode === 'lose') {
+        hud.classList.add('hidden');
+        screenLose.classList.remove('hidden');
+      }
+    }, 650);
+  }
+
+  function updateHUD() {
+    hudLevel.textContent = `${level.id}/${LEVELS.length}`;
+    hudScore.textContent = String(score);
+    hudTime.textContent = formatTime(elapsed);
+
+    const maxY = holds[holds.length - 1] ? holds[holds.length - 1].wy : 1;
+    const hPct = clamp(Math.round((climber.y / maxY) * 100), 0, 100);
+    hudHeight.textContent = `${hPct}%`;
+    heightFill.style.width = `${hPct}%`;
+
+    const sPct = Math.round(stamina);
+    hudStaminaText.textContent = `${sPct}%`;
+    staminaFill.style.width = `${sPct}%`;
+    if (sPct > 55) {
+      staminaFill.style.background = 'linear-gradient(90deg, #22c55e, #86efac)';
+    } else if (sPct > 28) {
+      staminaFill.style.background = 'linear-gradient(90deg, #f59e0b, #fde047)';
+    } else {
+      staminaFill.style.background = 'linear-gradient(90deg, #ef4444, #fca5a5)';
+    }
+  }
+
+  // Main Update Loop
+  function update(dt) {
+    worldTime += dt;
+
+    // Clouds drift on all screens
+    clouds.forEach(c => {
+      c.x += c.speed * dt;
+      if (c.x > viewW + 140) c.x = -140;
+    });
+
+    // Toast timeout
+    if (toastTimer > 0) {
+      toastTimer -= dt;
+      if (toastTimer <= 0) toastEl.classList.add('hidden');
+    }
+
+    // Particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy -= p.gravity * dt;
+    }
+
+    // Screen shake decay
+    if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
+    if (invulnTimer > 0) invulnTimer = Math.max(0, invulnTimer - dt);
+
+    // Update obstacles
+    obstacles.forEach(o => {
+      if (o.kind === 'swing') {
+        const ax = wallLeft + o.anchorX * wallWidth;
+        const ay = o.anchorY;
+        const angle = Math.sin(worldTime * o.speed + o.phase) * o.maxAngle;
+        o.ax = ax;
+        o.ay = ay;
+        o.x = ax + Math.sin(angle) * o.length;
+        o.y = ay - Math.cos(angle) * o.length;
+      } else if (o.kind === 'slideX') {
+        const t = (Math.sin(worldTime * o.speed + o.phase) + 1) * 0.5;
+        const minX = wallLeft + o.minX * wallWidth;
+        const maxX = wallLeft + o.maxX * wallWidth;
+        o.x = minX + (maxX - minX) * t;
+        o.y = o.y || 0;
+        if (o.baseY === undefined) o.baseY = o.y;
+        o.y = o.baseY;
+      }
+    });
+
+    if (climber.falling) {
+      climber.fallVy -= 980 * dt;
+      climber.y += climber.fallVy * dt;
+      if (climber.y < -80) climber.y = -80;
+    }
+
+    if (mode !== 'playing') return;
+
+    elapsed += dt;
+    climber.bob += dt * 3.2;
+
+    // Move animation
+    if (climber.moveT < 1) {
+      climber.moveT = Math.min(1, climber.moveT + dt / climber.moveDuration);
+      const t = climber.moveT;
+      const ease = 1 - Math.pow(1 - t, 3);
+      climber.x = climber.startX + (climber.targetX - climber.startX) * ease;
+      const arc = Math.sin(t * Math.PI) * 18;
+      climber.y = climber.startY + (climber.targetY - climber.startY) * ease + arc;
+    }
+
+    // Stamina drain / rest refill
+    const currentHold = holds[climber.holdIndex];
+    if (currentHold.type === 'rest') {
+      stamina = Math.min(100, stamina + 32 * dt);
+      restParticleTimer -= dt;
+      if (restParticleTimer <= 0 && stamina < 99) {
+        restParticleTimer = 0.25;
+        spawnParticles(climber.x, climber.y + 18, 2, '#86efac', 30, -35, 3);
+      }
+    } else if (currentHold.type !== 'start' && currentHold.type !== 'summit') {
+      let mult = 1.0;
+      if (currentHold.type === 'crimp') mult = 1.45;
+      if (currentHold.type === 'sloper') mult = 1.7;
+      stamina = Math.max(0, stamina - level.staminaDrain * mult * dt);
+    }
+
+    if (stamina <= 25 && stamina > 0) {
+      lowStaminaBeepTimer -= dt;
+      if (lowStaminaBeepTimer <= 0) {
+        lowStaminaBeepTimer = 0.65;
+        SoundFX.lowStamina();
+      }
+    }
+
+    if (stamina <= 0) {
+      triggerFail('Your grip gave out! Use glowing green resting ledges to recharge.');
+      return;
+    }
+
+    // Obstacle collision (only when not on start/rest/summit and not invulnerable)
+    if (invulnTimer <= 0 && currentHold.type !== 'start' && currentHold.type !== 'rest' && currentHold.type !== 'summit') {
+      for (const o of obstacles) {
+        const dist = Math.hypot(climber.x - o.x, (climber.y - 12) - o.y);
+        if (dist < o.radius + 17) {
+          hitsTaken += 1;
+          invulnTimer = 1.4;
+          stamina = Math.max(0, stamina - 22);
+          shakeTime = 0.3;
+          shakeMag = 8;
+          SoundFX.hit();
+          spawnParticles(climber.x, climber.y, 16, '#ef4444', 150, 120, 4.5);
+          showToast('Hit by hazard! -22% stamina', 1.2);
+          if (stamina <= 0) {
+            triggerFail('A moving obstacle knocked you off the route!');
+            return;
+          }
+          break;
+        }
+      }
+    }
+
+    // Smooth camera follow
+    const maxCam = Math.max(0, level.wallHeight - viewH + 140);
+    targetCameraY = clamp(climber.y - viewH * 0.38, 0, maxCam);
+    cameraY += (targetCameraY - cameraY) * Math.min(1, dt * 6);
+
+    updateHUD();
+  }
+
+  // Rendering
+  function drawBackground() {
+    const t = level.theme;
+    const sky = ctx.createLinearGradient(0, 0, 0, viewH);
+    sky.addColorStop(0, t.skyTop);
+    sky.addColorStop(1, t.skyBottom);
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    // Subtle sun glow
+    const sunX = viewW * 0.82;
+    const sunY = viewH * 0.16;
+    const sunGrad = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 120);
+    sunGrad.addColorStop(0, 'rgba(255,255,255,0.65)');
+    sunGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sunGrad;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, 120, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Drifting clouds
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    clouds.forEach(c => {
+      const cy = c.y - cameraY * 0.08;
+      ctx.beginPath();
+      ctx.arc(c.x, cy, 24 * c.scale, 0, Math.PI * 2);
+      ctx.arc(c.x + 24 * c.scale, cy - 8 * c.scale, 30 * c.scale, 0, Math.PI * 2);
+      ctx.arc(c.x + 54 * c.scale, cy, 22 * c.scale, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  function drawWall() {
+    const t = level.theme;
+    const topY = worldToScreenY(level.wallHeight);
+    const botY = worldToScreenY(-120);
+
+    // Wall drop shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(wallLeft - 14, topY, wallWidth + 28, botY - topY);
+
+    // Main wall body
+    ctx.fillStyle = t.wallBase;
+    ctx.fillRect(wallLeft, topY, wallWidth, botY - topY);
+
+    // Geometric facets
+    wallFacets.forEach(f => {
+      ctx.fillStyle = f.shade > 0 ? `rgba(255,255,255,${f.shade})` : `rgba(0,0,0,${-f.shade})`;
+      ctx.beginPath();
+      f.pts.forEach((pt, idx) => {
+        const px = wallLeft + pt[0] * wallWidth;
+        const py = worldToScreenY(pt[1]);
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.fill();
+    });
+
+    // Edge beams
+    ctx.fillStyle = t.wallDark;
+    ctx.fillRect(wallLeft - 8, topY, 8, botY - topY);
+    ctx.fillRect(wallLeft + wallWidth, topY, 8, botY - topY);
+
+    // Ground crash pad
+    const groundY = worldToScreenY(0);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(wallLeft - 26, groundY, wallWidth + 52, 90);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(wallLeft - 26, groundY, wallWidth + 52, 8);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(wallLeft + 20, groundY + 12, wallWidth - 40, 4);
+
+    // Summit banner
+    const bannerY = worldToScreenY(level.wallHeight - 60);
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+    ctx.fillRect(wallLeft, bannerY, wallWidth, 6);
+  }
+
+  function drawReachCircle() {
+    if (mode !== 'playing' || climber.falling) return;
+    const from = holds[climber.holdIndex];
+    const sx = from.wx;
+    const sy = worldToScreenY(from.wy);
+    const r = getReachRadius();
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 8]);
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Preview line to hovered/selected reachable hold
+    const previewIdx = hoveredHoldIndex >= 0 ? hoveredHoldIndex : selectedHoldIndex;
+    if (previewIdx >= 0 && isHoldReachable(previewIdx)) {
+      const to = holds[previewIdx];
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(to.wx, worldToScreenY(to.wy));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawHolds() {
+    const pulse = 0.5 + 0.5 * Math.sin(worldTime * 5);
+
+    holds.forEach((h, i) => {
+      const sx = h.wx;
+      const sy = worldToScreenY(h.wy);
+      if (sy < -80 || sy > viewH + 80) return;
+
+      const reachable = mode === 'playing' && isHoldReachable(i);
+      const isHovered = i === hoveredHoldIndex || i === selectedHoldIndex;
+
+      // Reachable outer glow ring
+      if (reachable) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(255,255,255,${0.35 + pulse * 0.45})`;
+        ctx.lineWidth = isHovered ? 4 : 2.5;
+        ctx.beginPath();
+        ctx.arc(sx, sy, h.radius + (isHovered ? 10 : 6) + pulse * 2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath();
+      if (h.type === 'rest') {
+        ctx.roundRect(sx - 34, sy - 9, 68, 22, 8);
+      } else {
+        ctx.arc(sx + 2, sy + 4, h.radius, 0, Math.PI * 2);
+      }
+      ctx.fill();
+
+      // Hold shape
+      ctx.fillStyle = h.color;
+      if (h.type === 'rest') {
+        ctx.beginPath();
+        ctx.roundRect(sx - 34, sy - 11, 68, 20, 8);
+        ctx.fill();
+        ctx.strokeStyle = '#dcfce7';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.fillStyle = '#052e16';
+        ctx.font = 'bold 9px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('REST', sx, sy + 2);
+      } else if (h.type === 'summit') {
+        ctx.beginPath();
+        ctx.arc(sx, sy, h.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.fillStyle = '#713f12';
+        ctx.font = 'bold 12px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('★', sx, sy + 4);
+      } else if (h.type === 'crimp') {
+        ctx.beginPath();
+        ctx.roundRect(sx - h.radius, sy - h.radius * 0.65, h.radius * 2, h.radius * 1.3, 6);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(sx, sy, h.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = h.type === 'start' ? '#fff' : 'rgba(255,255,255,0.45)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // Highlight dot (chalk/bolt hole)
+      if (h.type !== 'rest' && h.type !== 'summit') {
+        ctx.fillStyle = 'rgba(255,255,255,0.35)';
+        ctx.beginPath();
+        ctx.arc(sx - h.radius * 0.28, sy - h.radius * 0.28, h.radius * 0.26, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Subtle dim if out of reach while playing
+      if (mode === 'playing' && !reachable && i !== climber.holdIndex && h.type !== 'summit' && h.type !== 'rest') {
+        ctx.fillStyle = 'rgba(15,23,42,0.22)';
+        ctx.beginPath();
+        ctx.arc(sx, sy, h.radius + 1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+  }
+
+  function drawObstacles() {
+    obstacles.forEach(o => {
+      const sx = o.x;
+      const sy = worldToScreenY(o.y);
+      if (o.kind === 'swing') {
+        const ax = o.ax;
+        const ay = worldToScreenY(o.ay);
+        // Rope
+        ctx.strokeStyle = '#fef3c7';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(sx, sy);
+        ctx.stroke();
+        // Anchor bolt
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(ax, ay, 7, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (o.kind === 'slideX') {
+        // Track rail
+        ctx.strokeStyle = 'rgba(15,23,42,0.28)';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(wallLeft + o.minX * wallWidth, sy);
+        ctx.lineTo(wallLeft + o.maxX * wallWidth, sy);
+        ctx.stroke();
+      }
+
+      // Hazard body
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(sx, sy, o.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fef2f2';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.arc(sx, sy, o.radius * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  function drawClimber() {
+    if (invulnTimer > 0 && Math.floor(worldTime * 14) % 2 === 0) return;
+
+    const sx = climber.x;
+    const sy = worldToScreenY(climber.y);
+    const breath = Math.sin(climber.bob) * 2;
+    const hold = holds[climber.holdIndex];
+    const handY = sy - 10;
+    const bodyY = sy + 20 + breath;
+    const hipY = bodyY + 18;
+
+    ctx.save();
+    // Safety rope going down to bottom
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(sx, hipY);
+    ctx.lineTo(wallLeft + wallWidth * 0.5, worldToScreenY(0));
+    ctx.stroke();
+
+    // Arms reaching up toward hold
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sx - 8, bodyY - 2);
+    ctx.lineTo(sx - 12, handY);
+    ctx.moveTo(sx + 8, bodyY - 2);
+    ctx.lineTo(sx + 10, handY + (hold.type === 'rest' ? 6 : 0));
+    ctx.stroke();
+
+    // Legs
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(sx - 6, hipY);
+    ctx.lineTo(sx - 14, hipY + 22);
+    ctx.moveTo(sx + 6, hipY);
+    ctx.lineTo(sx + 14, hipY + 20);
+    ctx.stroke();
+
+    // Torso (vibrant jersey)
+    ctx.fillStyle = '#ff6b35';
+    ctx.beginPath();
+    ctx.roundRect(sx - 11, bodyY - 6, 22, 26, 8);
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Head
+    ctx.fillStyle = '#fde68a';
+    ctx.beginPath();
+    ctx.arc(sx, bodyY - 16, 11, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Headband
+    ctx.fillStyle = '#0ea5e9';
+    ctx.fillRect(sx - 11, bodyY - 21, 22, 5);
+    // Fluttering tail
+    ctx.beginPath();
+    ctx.moveTo(sx - 11 * climber.facing, bodyY - 19);
+    ctx.lineTo(sx - 23 * climber.facing, bodyY - 16 + Math.sin(worldTime * 8) * 3);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#0ea5e9';
+    ctx.stroke();
+
+    // Diegetic stamina ring when low
+    if (mode === 'playing' && stamina < 38) {
+      ctx.strokeStyle = stamina < 20 ? '#ef4444' : '#facc15';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(sx, bodyY, 34, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * (stamina / 100)));
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function drawParticles() {
+    particles.forEach(p => {
+      const alpha = clamp(p.life / p.maxLife, 0, 1);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, worldToScreenY(p.y), p.size, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function render() {
+    ctx.save();
+    if (shakeTime > 0) {
+      const dx = (Math.random() - 0.5) * shakeMag * 2;
+      const dy = (Math.random() - 0.5) * shakeMag * 2;
+      ctx.translate(dx, dy);
+    }
+    drawBackground();
+    drawWall();
+    drawReachCircle();
+    drawHolds();
+    drawObstacles();
+    drawClimber();
+    drawParticles();
+    ctx.restore();
+  }
+
+  // Input handling (Mouse / Touch / Keyboard)
+  function findHoldAt(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const wy = screenToWorldY(sy);
+
+    let best = -1;
+    let bestDist = 42; // generous touch target
+    for (let i = 0; i < holds.length; i++) {
+      const h = holds[i];
+      const d = Math.hypot(sx - h.wx, wy - h.wy);
+      if (d < Math.max(h.radius + 18, bestDist)) {
+        bestDist = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  canvas.addEventListener('pointermove', e => {
+    if (mode !== 'playing') return;
+    hoveredHoldIndex = findHoldAt(e.clientX, e.clientY);
+    canvas.style.cursor = (hoveredHoldIndex >= 0 && isHoldReachable(hoveredHoldIndex)) ? 'pointer' : 'default';
+  });
+
+  canvas.addEventListener('pointerdown', e => {
+    if (mode !== 'playing') return;
+    const idx = findHoldAt(e.clientX, e.clientY);
+    if (idx >= 0) grabHold(idx);
+  });
+
+  function selectDirectionalHold(dx, dy) {
+    const from = holds[climber.holdIndex];
+    let best = -1;
+    let bestScore = -Infinity;
+    for (let i = 0; i < holds.length; i++) {
+      if (!isHoldReachable(i)) continue;
+      const to = holds[i];
+      const vx = to.wx - from.wx;
+      const vy = to.wy - from.wy;
+      const len = Math.hypot(vx, vy) || 1;
+      const dot = (vx * dx + vy * dy) / len;
+      if (dot > 0.25 && dot > bestScore) {
+        bestScore = dot;
+        best = i;
+      }
+    }
+    if (best >= 0) selectedHoldIndex = best;
+  }
+
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
+      if (mode === 'playing') pauseGame();
+      else if (mode === 'paused') resumeGame();
+      return;
+    }
+    if (mode !== 'playing') return;
+    if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') { e.preventDefault(); selectDirectionalHold(0, 1); }
+    else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') { e.preventDefault(); selectDirectionalHold(0, -1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') { e.preventDefault(); selectDirectionalHold(-1, 0); }
+    else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') { e.preventDefault(); selectDirectionalHold(1, 0); }
+    else if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      if (selectedHoldIndex >= 0) grabHold(selectedHoldIndex);
+    } else if (e.key === 'r' || e.key === 'R') {
+      startLevel(currentLevelIndex);
+    }
+  });
+
+  function pauseGame() {
+    mode = 'paused';
+    document.getElementById('pauseRouteName').textContent = `Route ${level.id}: ${level.name}`;
+    screenPause.classList.remove('hidden');
+  }
+
+  function resumeGame() {
+    mode = 'playing';
+    screenPause.classList.add('hidden');
+  }
+
+  function goToTitle() {
+    mode = 'title';
+    hideAllScreens();
+    hud.classList.add('hidden');
+    updateTitleStats();
+    screenTitle.classList.remove('hidden');
+  }
+
+  function goToLevelSelect() {
+    mode = 'title';
+    hideAllScreens();
+    hud.classList.add('hidden');
+    buildLevelGrid();
+    screenLevels.classList.remove('hidden');
+  }
+
+  // Wire all buttons
+  document.getElementById('btnPlay').addEventListener('click', () => {
+    SoundFX.click();
+    startLevel(Math.min(save.unlocked - 1, LEVELS.length - 1));
+  });
+  document.getElementById('btnSelectLevels').addEventListener('click', () => { SoundFX.click(); goToLevelSelect(); });
+  document.getElementById('btnHowTo').addEventListener('click', () => {
+    SoundFX.click();
+    hideAllScreens();
+    screenHelp.classList.remove('hidden');
+  });
+  document.getElementById('btnLevelsBack').addEventListener('click', () => { SoundFX.click(); goToTitle(); });
+  document.getElementById('btnHelpBack').addEventListener('click', () => { SoundFX.click(); goToTitle(); });
+  document.getElementById('btnHelpPlay').addEventListener('click', () => { SoundFX.click(); startLevel(0); });
+
+  document.getElementById('btnPause').addEventListener('click', () => { SoundFX.click(); pauseGame(); });
+  document.getElementById('btnResume').addEventListener('click', () => { SoundFX.click(); resumeGame(); });
+  document.getElementById('btnRestartPause').addEventListener('click', () => { SoundFX.click(); startLevel(currentLevelIndex); });
+  document.getElementById('btnPauseLevels').addEventListener('click', () => { SoundFX.click(); goToLevelSelect(); });
+  document.getElementById('btnPauseTitle').addEventListener('click', () => { SoundFX.click(); goToTitle(); });
+
+  document.getElementById('btnNextLevel').addEventListener('click', () => {
+    SoundFX.click();
+    const next = currentLevelIndex < LEVELS.length - 1 ? currentLevelIndex + 1 : 0;
+    startLevel(next);
+  });
+  document.getElementById('btnReplayWin').addEventListener('click', () => { SoundFX.click(); startLevel(currentLevelIndex); });
+  document.getElementById('btnWinLevels').addEventListener('click', () => { SoundFX.click(); goToLevelSelect(); });
+
+  document.getElementById('btnRetry').addEventListener('click', () => { SoundFX.click(); startLevel(currentLevelIndex); });
+  document.getElementById('btnLoseLevels').addEventListener('click', () => { SoundFX.click(); goToLevelSelect(); });
+  document.getElementById('btnLoseTitle').addEventListener('click', () => { SoundFX.click(); goToTitle(); });
+
+  document.getElementById('btnMute').addEventListener('click', () => {
+    SoundFX.toggleMute();
+    updateMuteIcons();
+  });
+
+  window.addEventListener('resize', resize);
+
+  // Main animation loop
+  let lastTs = performance.now();
+  function loop(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Boot
+  updateMuteIcons();
+  updateTitleStats();
+  setupLevel(0);
+  resize();
+  requestAnimationFrame(loop);
+})();
