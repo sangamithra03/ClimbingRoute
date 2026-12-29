@@ -851,8 +851,28 @@
 
     // Summit banner & fluttering flag
     const bannerY = worldToScreenY(level.wallHeight - 60);
-    ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
+    ctx.fillStyle = level.id === LEVELS.length ? 'rgba(250, 204, 21, 0.52)' : 'rgba(250, 204, 21, 0.35)';
     ctx.fillRect(wallLeft, bannerY, wallWidth, 7);
+
+    // Final Summit golden crown emblem on Level 6
+    if (level.id === LEVELS.length) {
+      const cx = wallLeft + wallWidth / 2;
+      const cy = topY - 10;
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.moveTo(cx - 34, cy);
+      ctx.lineTo(cx - 38, cy - 28);
+      ctx.lineTo(cx - 16, cy - 14);
+      ctx.lineTo(cx, cy - 36);
+      ctx.lineTo(cx + 16, cy - 14);
+      ctx.lineTo(cx + 38, cy - 28);
+      ctx.lineTo(cx + 34, cy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#fef9c3';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
 
     // Top-right decorative summit flag
     const flagX = wallLeft + wallWidth - 36;
