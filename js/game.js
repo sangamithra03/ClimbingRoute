@@ -883,16 +883,40 @@
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Preview line to hovered/selected reachable hold
+    // Preview line to hovered/selected hold (white if reachable, red dashed + X if out of reach)
     const previewIdx = hoveredHoldIndex >= 0 ? hoveredHoldIndex : selectedHoldIndex;
-    if (previewIdx >= 0 && isHoldReachable(previewIdx)) {
+    if (previewIdx >= 0 && previewIdx !== climber.holdIndex) {
       const to = holds[previewIdx];
-      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(to.wx, worldToScreenY(to.wy));
-      ctx.stroke();
+      const tx = to.wx;
+      const ty = worldToScreenY(to.wy);
+      if (isHoldReachable(previewIdx)) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = 'rgba(239,68,68,0.85)';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Red X warning badge on unreachable hold
+        ctx.beginPath();
+        ctx.arc(tx, ty, to.radius + 7, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(tx - 6, ty - 6);
+        ctx.lineTo(tx + 6, ty + 6);
+        ctx.moveTo(tx + 6, ty - 6);
+        ctx.lineTo(tx - 6, ty + 6);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
