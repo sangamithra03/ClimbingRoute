@@ -1280,13 +1280,27 @@
     ctx.restore();
 
     // Diegetic stamina ring when low
-    if (mode === 'playing' && stamina < 38) {
+    if (mode === 'playing' && stamina < 38 && !isResting) {
       ctx.save();
       ctx.strokeStyle = stamina < 20 ? '#ef4444' : '#facc15';
       ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.arc(sx, bodyY, 36, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * (stamina / 100)));
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Green pulsing recovery aura when resting on a REST ledge
+    if (mode === 'playing' && isResting && stamina < 100) {
+      const auraPulse = 0.5 + 0.5 * Math.sin(worldTime * 8);
+      ctx.save();
+      ctx.strokeStyle = `rgba(134, 239, 172, ${0.45 + auraPulse * 0.45})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(sx, bodyY, 34 + auraPulse * 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(34, 197, 94, ${0.12 + auraPulse * 0.1})`;
+      ctx.fill();
       ctx.restore();
     }
   }
