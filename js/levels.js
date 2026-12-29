@@ -63,6 +63,7 @@ const LEVELS = [
       { x: 0.48, y: 945, type: 'summit' }
     ],
     obstacles: [
+      { kind: 'slideX', y: 380, minX: 0.24, maxX: 0.76, radius: 17, speed: 1.15, phase: 0.5 },
       { kind: 'swing', anchorX: 0.50, anchorY: 790, length: 165, radius: 18, speed: 1.5, maxAngle: 0.72, phase: 0 }
     ]
   },
