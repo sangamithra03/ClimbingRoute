@@ -1035,76 +1035,143 @@
     const sy = worldToScreenY(climber.y);
     const breath = Math.sin(climber.bob) * 2;
     const hold = holds[climber.holdIndex];
-    const handY = sy - 10;
-    const bodyY = sy + 20 + breath;
+    const isMoving = climber.moveT < 1 && !climber.falling;
+    const isResting = hold.type === 'rest';
+    const isLow = mode === 'playing' && stamina < 30;
+    const reachOffset = isMoving ? Math.sin(climber.moveT * Math.PI) * 14 : 0;
+
+    const handY = sy - 10 - reachOffset;
+    const bodyY = sy + 20 + breath - reachOffset * 0.3;
     const hipY = bodyY + 18;
+    const tilt = isMoving ? climber.facing * 0.14 : (climber.falling ? 0.35 * climber.facing : 0);
 
     ctx.save();
-    // Safety rope going down to bottom
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
-    ctx.lineWidth = 2;
+    // Safety rope going down to bottom crash pad
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.58)';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(sx, hipY);
     ctx.lineTo(wallLeft + wallWidth * 0.5, worldToScreenY(0));
     ctx.stroke();
 
+    // Soft character shadow on the rock wall
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+    ctx.beginPath();
+    ctx.ellipse(sx + 6, bodyY + 8, 18, 30, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(sx, bodyY);
+    ctx.rotate(tilt);
+    ctx.translate(-sx, -bodyY);
+
+    // Chalk bag at the lower back
+    ctx.fillStyle = '#0ea5e9';
+    ctx.beginPath();
+    ctx.roundRect(sx - 6, hipY - 8, 12, 11, 4);
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(sx - 5, hipY - 9, 10, 3);
+
     // Arms reaching up toward hold
     ctx.strokeStyle = '#fde68a';
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 6.5;
     ctx.lineCap = 'round';
     ctx.beginPath();
+    // Left arm
     ctx.moveTo(sx - 8, bodyY - 2);
-    ctx.lineTo(sx - 12, handY);
+    ctx.lineTo(sx - 13, isResting ? handY + 9 : handY);
+    // Right arm
     ctx.moveTo(sx + 8, bodyY - 2);
-    ctx.lineTo(sx + 10, handY + (hold.type === 'rest' ? 6 : 0));
+    ctx.lineTo(sx + 11, isResting ? handY + 8 : handY - (isMoving ? 4 : 0));
     ctx.stroke();
 
-    // Legs
+    // Tiny chalked hands
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(sx - 13, isResting ? handY + 9 : handY, 3.8, 0, Math.PI * 2);
+    ctx.arc(sx + 11, isResting ? handY + 8 : handY - (isMoving ? 4 : 0), 3.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Legs (dynamic bend when leaping)
+    const kneeLift = isMoving ? 8 : 0;
     ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 7;
+    ctx.lineWidth = 7.5;
     ctx.beginPath();
     ctx.moveTo(sx - 6, hipY);
-    ctx.lineTo(sx - 14, hipY + 22);
+    ctx.lineTo(sx - 14, hipY + 22 - kneeLift);
     ctx.moveTo(sx + 6, hipY);
-    ctx.lineTo(sx + 14, hipY + 20);
+    ctx.lineTo(sx + 14, hipY + 20 - kneeLift * 0.5);
     ctx.stroke();
 
-    // Torso (vibrant jersey)
+    // Bright climbing shoes
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.ellipse(sx - 15, hipY + 23 - kneeLift, 6, 3.5, -0.2, 0, Math.PI * 2);
+    ctx.ellipse(sx + 15, hipY + 21 - kneeLift * 0.5, 6, 3.5, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Torso (vibrant sports jersey with stripe)
     ctx.fillStyle = '#ff6b35';
     ctx.beginPath();
-    ctx.roundRect(sx - 11, bodyY - 6, 22, 26, 8);
+    ctx.roundRect(sx - 12, bodyY - 7, 24, 27, 9);
     ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(sx - 11, bodyY + 4, 22, 4);
     ctx.strokeStyle = '#fff';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(sx - 12, bodyY - 7, 24, 27, 9);
     ctx.stroke();
+
+    // Climbing harness belt
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(sx - 11, hipY - 5, 22, 5);
 
     // Head
     ctx.fillStyle = '#fde68a';
     ctx.beginPath();
-    ctx.arc(sx, bodyY - 16, 11, 0, Math.PI * 2);
+    ctx.arc(sx, bodyY - 17, 11.5, 0, Math.PI * 2);
     ctx.fill();
 
-    // Headband
-    ctx.fillStyle = '#0ea5e9';
-    ctx.fillRect(sx - 11, bodyY - 21, 22, 5);
-    // Fluttering tail
+    // Eyes & expression
+    ctx.fillStyle = '#0f172a';
     ctx.beginPath();
-    ctx.moveTo(sx - 11 * climber.facing, bodyY - 19);
-    ctx.lineTo(sx - 23 * climber.facing, bodyY - 16 + Math.sin(worldTime * 8) * 3);
-    ctx.lineWidth = 3;
+    ctx.arc(sx - 4, bodyY - 16, 1.8, 0, Math.PI * 2);
+    ctx.arc(sx + 4, bodyY - 16, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    if (isLow) {
+      ctx.arc(sx, bodyY - 10, 3, Math.PI, 0); // worried mouth
+    } else {
+      ctx.arc(sx, bodyY - 13, 3.2, 0.15 * Math.PI, 0.85 * Math.PI); // determined smile
+    }
+    ctx.stroke();
+
+    // Headband + fluttering tail
+    ctx.fillStyle = '#0ea5e9';
+    ctx.fillRect(sx - 11.5, bodyY - 22.5, 23, 5.5);
+    ctx.beginPath();
+    ctx.moveTo(sx - 11 * climber.facing, bodyY - 20);
+    ctx.lineTo(sx - 24 * climber.facing, bodyY - 17 + Math.sin(worldTime * 8) * 3.5);
+    ctx.lineWidth = 3.2;
     ctx.strokeStyle = '#0ea5e9';
     ctx.stroke();
 
+    ctx.restore();
+
     // Diegetic stamina ring when low
     if (mode === 'playing' && stamina < 38) {
+      ctx.save();
       ctx.strokeStyle = stamina < 20 ? '#ef4444' : '#facc15';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.arc(sx, bodyY, 34, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * (stamina / 100)));
+      ctx.arc(sx, bodyY, 36, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * (stamina / 100)));
       ctx.stroke();
+      ctx.restore();
     }
-
-    ctx.restore();
   }
 
   function drawParticles() {
