@@ -290,6 +290,7 @@
     targetCameraY = 0;
     buildWallFacets();
     initClouds();
+    autoSelectNextHold();
     updateHUD();
   }
 
@@ -401,6 +402,8 @@
 
     if (nextHold.type === 'summit') {
       completeLevel();
+    } else {
+      autoSelectNextHold();
     }
   }
 
@@ -1297,6 +1300,25 @@
     const idx = findHoldAt(e.clientX, e.clientY);
     if (idx >= 0) grabHold(idx);
   });
+
+  function autoSelectNextHold() {
+    const from = holds[climber.holdIndex];
+    if (!from) return;
+    let best = -1;
+    let bestScore = -Infinity;
+    for (let i = 0; i < holds.length; i++) {
+      if (!isHoldReachable(i)) continue;
+      const to = holds[i];
+      const dy = to.wy - from.wy;
+      const dist = Math.hypot(to.wx - from.wx, dy);
+      const scoreVal = dy * 2 - dist * 0.4;
+      if (dy > 0 && scoreVal > bestScore) {
+        bestScore = scoreVal;
+        best = i;
+      }
+    }
+    selectedHoldIndex = best;
+  }
 
   function selectDirectionalHold(dx, dy) {
     const from = holds[climber.holdIndex];
